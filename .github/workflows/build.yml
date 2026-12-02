@@ -1,0 +1,75 @@
+name: build-apk
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Find project
+        run: |
+          # 1) проект лежит в корне репозитория
+          if [ -f settings.gradle.kts ] || [ -f settings.gradle ]; then
+            echo "PROJ=." >> "$GITHUB_ENV"
+          else
+            # 2) проект упакован в project.zip
+            ZIP=$(find . -iname project.zip -not -path './.git/*' | head -n1)
+            if [ -n "$ZIP" ]; then
+              echo "Найден архив: $ZIP"
+              unzip -q -o "$ZIP" -d proj
+              SETTINGS=$(find proj \( -name settings.gradle.kts -o -name settings.gradle \) | head -n1)
+            else
+              # 3) проект лежит в подпапке
+              SETTINGS=$(find . \( -name settings.gradle.kts -o -name settings.gradle \) -not -path './.git/*' | head -n1)
+            fi
+            if [ -z "$SETTINGS" ]; then
+              echo "::error::Не найден ни settings.gradle(.kts), ни project.zip"
+              exit 1
+            fi
+            echo "PROJ=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROJ }}
+        run: |
+          set +e
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/build.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            {
+              echo "### Ошибки Gradle"
+              echo '```'
+              grep -E "^e: |error:|What went wrong|FAILURE|Could not" -A4 /tmp/build.log | head -60
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $code
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RAGE-RUSSIA-launcher
+          path: ${{ env.PROJ }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
