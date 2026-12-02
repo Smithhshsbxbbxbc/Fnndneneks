@@ -39,7 +39,7 @@ jobs:
           # если проекта нет - распаковываем все project.zip (в т.ч. вложенные), до 4 уровней
           LEVEL=0
           while [ -z "$SETTINGS" ] && [ $LEVEL -lt 4 ]; do
-            ZIPS=$(find . -iname '*.zip' -not -path '*/.git/*' -not -path './unpacked/*' ; find ./unpacked -iname '*.zip' 2>/dev/null)
+            ZIPS=$( { find . -iname '*.zip' -not -path '*/.git/*' -not -path './unpacked/*'; find ./unpacked -iname '*.zip' 2>/dev/null; } || true )
             [ -z "$ZIPS" ] && break
             i=0
             while IFS= read -r z; do
